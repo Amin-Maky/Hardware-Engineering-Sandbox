@@ -1,9 +1,12 @@
 //-----------------------------------------------------------------------------
 // STEP 2: SystemVerilog Interface (Signals, Clocking Blocks & Modports)
 //-----------------------------------------------------------------------------
-interface <dut>_if (
+interface <dut>_if #(
+    parameter int MAX_LATENCY = 100
+    )(
     input logic clk
-);
+    );
+
     // Importing types and parameters from the package defined in Step 1
     import <dut>_tb_pkg::*;
 
@@ -81,6 +84,16 @@ interface <dut>_if (
     modport DRV (clocking drv_cb, input clk);
     modport MON (clocking mon_cb, input clk);
 
+    //-------------------------------------------------------------------------
+    // 2.5 Transaction Tracker: high from 'start' until 'done' (for stability SVA)
+    //-------------------------------------------------------------------------
+    logic in_transaction;
+    always_ff @(posedge clk or negedge rst_n) begin
+        if (!rst_n)     in_transaction <= 1'b0;
+        else if (start) in_transaction <= 1'b1;
+        else if (done)  in_transaction <= 1'b0;
+    end
+
 
 
     //-----------------------------------------------------------------------------
@@ -110,12 +123,22 @@ interface <dut>_if (
     // - Option A (Single-Cycle DUT): start |=> done;
     // - Option B (Multi-Cycle DUT) : start |-> ##[1:TIMEOUT_CYCLES] done;
     // 'disable iff' aborts the check if reset occurs mid-transaction.
+
     property p_start_to_done;
         @(posedge clk) disable iff (!rst_n)
-        start |=> done; // Change to ##[1:MAX_LATENCY] for multi-cycle DUTs
+        start |=> done; // Change to |-> ##[1:MAX_LATENCY] done; for multi-cycle DUTs. (use below code)
     endproperty
     AST_LATENCY: assert property (p_start_to_done) 
-        else $error("[SVA ERROR] Handshake timeout/latency violation at time %0t!", $time);
+        else $error("[SVA ERROR] 'done' not asserted within %0d cycles at time %0t!", MAX_LATENCY, $time);
+    
+    /* For multi-cycle DUTs: 
+    property p_start_to_done;
+        @(posedge clk) disable iff (!rst_n)
+        start |-> ##[1:MAX_LATENCY] done;
+    endproperty
+    AST_LATENCY: assert property (p_start_to_done) 
+        else $error("[SVA ERROR] 'done' not asserted within %0d cycles at time %0t!", MAX_LATENCY, $time);
+    */
 
     // 3.4 Data Integrity (No X/Z): Ensures valid logic levels on outputs when done is high.
     property p_result_known;
@@ -130,6 +153,7 @@ interface <dut>_if (
     // XSIM NOTE: Always pass '@(posedge clk)' explicitly as the 3rd argument to $past 
     // or 2nd argument to $stable in Vivado XSim to prevent clock-inference compile errors!
     /*
+    // For single-cycle DUTs:
     property p_data_stability;
         @(posedge clk) disable iff (!rst_n)
         (start && !done) |=> $stable(in_data, @(posedge clk));
@@ -138,5 +162,15 @@ interface <dut>_if (
     AST_DATA_STABLE: assert property (p_data_stability)
         else $error("[SVA ERROR] 'in_data' changed before 'done' at time %0t!", $time);
     */
+    /*
+    // For multi-cycle DUTs:
+    property p_data_stability;
+        @(posedge clk) disable iff (!rst_n)
+        in_transaction |=> $stable(in_data, @(posedge clk));
+    endproperty
+    AST_DATA_STABLE: assert property (p_data_stability)
+        else $error("[SVA ERROR] 'in_data' changed mid-transaction at time %0t!", $time);
+    */
+
     
 endinterface : <dut>_if

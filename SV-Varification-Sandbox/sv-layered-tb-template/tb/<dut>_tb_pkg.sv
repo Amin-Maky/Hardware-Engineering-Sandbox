@@ -38,6 +38,14 @@ package <dut>_tb_pkg;
         SCEN_RANDOM           = 3
     } scenario_e;
 
+    // 1.5 DUT Control / Operation Mode Enumeration (DUT-Specific Example)
+    // TODO: Match width & encodings to RTL control pins, or remove if DUT has no mode input.
+    typedef enum logic [1:0] {
+        OP_A = 2'b00,
+        OP_B = 2'b01,
+        OP_C = 2'b10
+    } op_mode_e;
+
     //-----------------------------------------------------------------------------
     // STEP 4: Transaction Class & Constrained-Random Stimulus
     //-----------------------------------------------------------------------------
@@ -56,6 +64,7 @@ package <dut>_tb_pkg;
         rand  data_t       in_data;
         randc op_mode_e    op_mode;     // Example enum from Step 1
         rand  int unsigned start_delay; // Random idle cycles between transactions
+        
 
         //-------------------------------------------------------------------------
         // 4.2 Observed Fields (Outputs from DUT - MUST NOT be 'rand')
@@ -289,6 +298,256 @@ package <dut>_tb_pkg;
         endtask : run
 
     endclass : <dut>_driver
+
+    //-----------------------------------------------------------------------------
+    // STEP 6: Observation, Checking & Coverage (Monitor, Coverage, Scoreboard)
+    //-----------------------------------------------------------------------------
+
+    //=========================================================================
+    // 6.1 Functional Coverage Collector Class
+    //=========================================================================
+    // Tracks WHICH scenarios and corner cases were actually exercised during sim.
+    class <dut>_coverage;
+
+        <dut>_transaction cov_tr;
+
+        // Embedded Covergroup
+        covergroup cg_dut;
+            option.per_instance = 1;
+            option.comment      = "Functional Coverage for DUT Stimulus & Corners";
+
+            // 1. Check that all operation modes were tested
+            cp_op_mode: coverpoint cov_tr.op_mode;
+
+            // 2. Check that critical data corner cases were hit
+            cp_in_data: coverpoint cov_tr.in_data {
+                bins zero_val      = {'0};
+                bins max_val       = {'1};
+                bins alt_aaaa      = {DATA_WIDTH'(16'hAAAA)};
+                bins alt_5555      = {DATA_WIDTH'(16'h5555)};
+                bins normal_ranges = {[data_t'(1) : data_t'('1) - 1'b1]};
+            }
+
+            // 3. Check protocol timing (Back-to-Back stress vs. Idle delays)
+            cp_delay: coverpoint cov_tr.start_delay {
+                bins back_to_back = {0};
+                bins short_delay  = {[1:5]};
+            }
+
+            // 4. Cross Coverage: Did we test EVERY op_mode with EVERY data corner?
+            cx_op_x_data: cross cp_op_mode, cp_in_data;
+        endgroup : cg_dut
+
+        function new();
+            cg_dut = new();
+        endfunction : new
+
+        // Called by the Monitor/Scoreboard whenever a valid transaction completes
+        function void sample(<dut>_transaction tr);
+            this.cov_tr = tr;
+            cg_dut.sample();
+        endfunction : sample
+
+        function real get_coverage();
+            return cg_dut.get_inst_coverage();
+        endfunction : get_coverage
+
+    endclass : <dut>_coverage
+
+
+    //=========================================================================
+    // 6.2 Monitor Class (The Passive Observer)
+    //=========================================================================
+    // Uses .MON modport (@vif.mon_cb) to passively reconstruct transactions from
+    // physical pins without ever driving or modifying any signal.
+    class <dut>_monitor;
+
+        virtual <dut>_if.MON vif;
+        mailbox #(<dut>_transaction) mon2scb_mbx;
+        <dut>_coverage cov; // Direct handle to update coverage
+
+        function new(
+            virtual <dut>_if.MON vif,
+            mailbox #(<dut>_transaction) mon2scb_mbx,
+            <dut>_coverage cov = null
+        );
+            this.vif         = vif;
+            this.mon2scb_mbx = mon2scb_mbx;
+            this.cov         = cov;
+        endfunction : new
+
+        task run();
+            <dut>_transaction tr;
+            forever begin
+                // 1. Wait for a valid transaction start on the bus (out of reset)
+                @(vif.mon_cb);
+                if (vif.mon_cb.rst_n === 1'b1 && vif.mon_cb.start === 1'b1) begin
+                    tr = new();
+
+                    // 2. Sample DUT inputs at the exact moment 'start' is asserted
+                    tr.in_data = vif.mon_cb.in_data;
+                    // tr.op_mode = op_mode_e'(vif.mon_cb.op_mode); // If DUT has op_mode pin
+
+                    // 3. Wait for the DUT to assert 'done'
+                    // (If 'done' is already 1 on the same cycle, the loop skips waiting)
+                    while (vif.mon_cb.done !== 1'b1) begin
+                        @(vif.mon_cb);
+                    end
+
+                    // 4. Sample DUT outputs when 'done' is high
+                    tr.out_result = vif.mon_cb.out_result;
+                    tr.out_data   = vif.mon_cb.out_data;
+                    tr.done       = vif.mon_cb.done;
+
+                    // 5. Sample Functional Coverage (if connected)
+                    if (cov != null) begin
+                        cov.sample(tr);
+                    end
+
+                    // 6. Send observed transaction to Scoreboard for checking
+                    mon2scb_mbx.put(tr.copy());
+                end
+            end
+        endtask : run
+
+    endclass : <dut>_monitor
+
+
+    //=========================================================================
+    // 6.3 Scoreboard Class (Golden Reference Model & Self-Checker)
+    //=========================================================================
+    class <dut>_scoreboard;
+
+        mailbox #(<dut>_transaction) mon2scb_mbx;
+
+        // Verification Metrics Counters
+        int pass_cnt    = 0;
+        int error_cnt   = 0;
+        int warning_cnt = 0;
+        int total_checked = 0;
+
+        function new(mailbox #(<dut>_transaction) mon2scb_mbx);
+            this.mon2scb_mbx = mon2scb_mbx;
+        endfunction : new
+
+        //---------------------------------------------------------------------
+        // Golden Reference Model (Pure High-Level Behavioral Prediction)
+        //---------------------------------------------------------------------
+        // Replace the body of this function with your DUT's mathematical formula!
+        function void predict_expected(
+            input  <dut>_transaction tr,
+            output result_t          exp_result,
+            output data_t            exp_data
+        );
+            // Example Golden Model: Popcount ($countones) + Bitwise Inversion
+            exp_result = result_t'($countones(tr.in_data));
+            exp_data   = ~tr.in_data;
+        endfunction : predict_expected
+
+        //---------------------------------------------------------------------
+        // Main Checking Loop
+        //---------------------------------------------------------------------
+        task run();
+            <dut>_transaction tr;
+            result_t exp_result;
+            data_t   exp_data;
+
+            forever begin
+                // Wait for a completed transaction from the Monitor
+                mon2scb_mbx.get(tr);
+                total_checked++;
+
+                // Compute expected outputs using the Golden Model
+                predict_expected(tr, exp_result, exp_data);
+
+                // CRITICAL: Always use 4-state inequality (!==) to catch X/Z bugs!
+                if ((tr.out_result !== exp_result) || (tr.out_data !== exp_data)) begin
+                    error_cnt++;
+                    $error("[%0t] [SCB-FAIL] Run #%0d Mismatch! in_data=0x%0h | Expected: res=0x%0h, data=0x%0h | Actual: res=0x%0h, data=0x%0h",
+                           $time, total_checked, tr.in_data, exp_result, exp_data, tr.out_result, tr.out_data);
+                end
+                else begin
+                    pass_cnt++;
+                    $display("[%0t] [SCB-PASS] Run #%0d OK | in_data=0x%0h -> res=0x%0h, data=0x%0h",
+                             $time, total_checked, tr.in_data, tr.out_result, tr.out_data);
+                end
+            end
+        endtask : run
+
+    endclass : <dut>_scoreboard
+    
+    // ============================================================
+    // Step 7-A: Environment
+    // Append inside the package, after <dut>_scoreboard
+    // ============================================================
+    class <dut>_environment;
+
+        // Components
+        <dut>_generator   gen;
+        <dut>_driver      drv;
+        <dut>_monitor     mon;
+        <dut>_scoreboard  scb;
+        <dut>_coverage    cov;
+
+        // Mailboxes
+        mailbox #(<dut>_transaction) gen2drv_mbx;
+        mailbox #(<dut>_transaction) mon2scb_mbx;
+
+        // Full virtual interface (modports resolved inside components)
+        virtual <dut>_if vif;
+
+        // ----------------------------------------------------------------
+        function new(virtual <dut>_if vif);
+            this.vif    = vif;
+            gen2drv_mbx = new();             // unbounded
+            mon2scb_mbx = new();
+
+            cov = new();
+            gen = new(gen2drv_mbx, NUM_RANDOM_RUNS);
+            drv = new(vif.DRV, gen2drv_mbx);
+            mon = new(vif.MON, mon2scb_mbx, cov);
+            scb = new(mon2scb_mbx);
+        endfunction
+
+        // ----------------------------------------------------------------
+        // run():
+        //   - drv/mon/scb launch as background threads (join_none)
+        //   - gen.run() runs in foreground and returns when done
+        //   - drain loop waits until scoreboard processes all transactions
+        //
+        // Transaction count:
+        //   generator always sends 3 directed corners first, then
+        //   gen.num_transactions random ones → expected = num_transactions + 3
+        // ----------------------------------------------------------------
+        task run();
+            automatic int expected_total = gen.num_transactions + 3;
+            automatic int drain_cnt      = 0;
+
+            fork
+                drv.run();   // calls reset_dut() first, then consumes mailbox
+                mon.run();   // passive, waits for start→done
+                scb.run();   // forever loop
+            join_none
+
+            gen.run();       // returns after sending all transactions
+
+            // Drain: wait for scoreboard to process every transaction
+            while (scb.total_checked < expected_total) begin
+                @(posedge vif.clk);
+                drain_cnt++;
+                if (drain_cnt > WATCHDOG_LIMIT)
+                    $fatal(1, "[ENV] Drain timeout: checked %0d of %0d transactions.",
+                           scb.total_checked, expected_total);
+            end
+
+            $display("[ENV] Done.  Pass=%0d  Error=%0d  Warnings=%0d  Coverage=%.1f%%",
+                     scb.pass_cnt, scb.error_cnt, scb.warning_cnt, cov.get_coverage());
+        endtask
+
+    endclass
+
+    
+
 
 endpackage : <dut>_tb_pkg
 

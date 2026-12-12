@@ -1,0 +1,12 @@
+sv-layered-tb-template/
+├── README.md                  <-- Main repository showcase (Architecture overview + diagrams + run instructions)
+├── docs/
+│   ├── DESIGN_NOTES.md        <-- Design rationale & technical notes (The "whys", deep-copy philosophy, XSim caveats, etc.)
+│   └── CHECKLIST.md           <-- Checklist for adapting this template to a new DUT
+├── rtl/
+│   └── <dut>.sv               <-- RTL source code (Design Under Test)
+└── tb/
+    ├── <dut>_tb_pkg.sv        <-- TB package (Steps 1, 4, 5, 6, 7 — concise technical comments only)
+    ├── <dut>_if.sv            <-- Interface & SVAs (Steps 2 & 3)
+    └── tb_<dut>.sv            <-- Top-level testbench module (Step 7)
+
