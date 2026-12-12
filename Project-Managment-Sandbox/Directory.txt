@@ -1,0 +1,81 @@
+<project-name>/                     # Root of the repository
+├── .gitignore                      # Must ignore all build/, work/, logs/, waves/, *.jou, *.log
+├── .gitmodules                     # If using external Git submodules (e.g., AXI IPs)
+├── LICENSE                         # License file (MIT, Apache 2.0, Solderpad, etc.)
+├── README.md                       # High-level overview, quickstart, architecture summary
+├── Bender.yml / fusesoc.core       # (Optional) Modern hardware package manager manifest
+├── env.sh                          # Script to set $PROJ_ROOT, $PATH, and tool environments
+├── Makefile                        # Top-level Makefile (delegates to sim/, fpga/, sw/)
+│
+├── docs/                           # All documentation (NO diagrams inside scripts/!)
+│   ├── figures/                    # .drawio, .svg, .png, waveforms screenshots
+│   ├── specs/                      # Micro-architecture specifications, memory maps
+│   └── user_guide/                 # Markdown files (like your CVA6-lab docs)
+│
+├── rtl/                            # Synthesizable Hardware Design ONLY
+│   ├── include/                    # Global headers (.svh, .vh) used across multiple modules
+│   │   └── proj_macros.svh
+│   ├── pkgs/                       # SystemVerilog packages (*_pkg.sv) - Must compile first!
+│   │   └── proj_pkg.sv
+│   ├── core/                       # Logical grouping of sub-modules (or flat for small projects)
+│   ├── periph/                     # Peripherals / Interfaces
+│   └── top_module.sv               # Top-level RTL wrapper
+│
+├── ips/ (or vendor/)               # Third-party IPs, external repos, or hard macros
+│
+├── filelists/                      # Centralized filelists (.f) used by BOTH sim and synthesis
+│   ├── rtl.f                       # Pure synthesizable RTL + packages + incdirs
+│   ├── tb_sv.f                     # SystemVerilog testbench files + VIPs
+│   └── top_sim.f                   # Includes rtl.f + tb_sv.f (using -f flag)
+│
+├── tb/ (or verif/)                 # All Verification Sources (NO simulation outputs here!)
+│   ├── include/                    # Verification headers/macros
+│   ├── pkgs/                       # Testbench packages
+│   ├── sv/                         # SystemVerilog testbenches & UVM/SV components
+│   │   └── top_tb.sv
+│   ├── cpp/                        # Verilator C++ testbenches / DPI-C sources
+│   │   └── sim_main.cpp
+│   ├── cocotb/                     # (Optional) Python-based testbenches
+│   ├── vip/                        # Verification IPs (AXI, UART bus functional models)
+│   └── wrappers/                   # Simulation-specific wrappers (e.g., RAM behavior models)
+│
+├── sw/ (or benchmarks/)            # Software / Firmware running ON the hardware
+│   ├── include/                    # C/Assembly headers (.h)
+│   ├── lib/                        # Drivers, HAL, printf implementations
+│   ├── linker/                     # Linker scripts (.ld)
+│   ├── boot/                       # Bootloader / crt0.S / boot.S
+│   ├── apps/ (or tests/)           # Bare-metal C or Assembly test programs
+│   ├── Makefile                    # Compiles C/ASM to .elf, .hex, .bin, .dump
+│   └── build/                      # (gitignored) Compiled software artifacts (.elf, .hex)
+│
+├── model/ (or iss/)                # Golden Reference Models (Python, C++, SystemC)
+│   ├── iss/                        # Instruction Set Simulator / Golden Predictor
+│   └── fault_injector/             # Models for reliability/fault-tolerance analysis
+│
+├── scripts/                        # Automation, Parsers, and Utility Scripts (Executable code)
+│   ├── cosim_runner.py             # Co-simulation & trace diffing script
+│   ├── log_parser.py               # Extracts metrics/errors from simulation logs
+│   ├── plotting/                   # Python/MATLAB scripts to generate paper-ready plots
+│   └── gen_filelist.py             # Custom scripts to auto-generate .f files
+│
+├── sim/                            # Simulation Workspace (Execution environment ONLY)
+│   ├── Makefile                    # Simulation-specific Makefile (Verilator, Questa, VCS)
+│   ├── waves/                      # Saved waveform configurations (.gtkw, .do, .tcl)
+│   └── build/ (or work/)           # (gitignored) All generated sim files go inside here:
+│       ├── compile/                #   - Compiled libraries (work/, obj_dir/)
+│       ├── logs/                   #   - Simulation transcripts (.log)
+│       └── regressions/            #   - Isolated folders per test run (test_1/, test_2/)
+│
+├── fpga/                           # FPGA Implementation & Prototyping
+│   ├── constraints/                # Timing & Physical constraints (.xdc, .sdc, .pcf)
+│   ├── scripts/ (or vivado/, ise/) # Tool-specific Tcl scripts (create_prj, syn, impl)
+│   ├── ips/                        # FPGA-specific IPs (.xci, Xilinx BRAM, PLLs)
+│   ├── wrappers/                   # Board-level top wrappers (connecting pins/clocks)
+│   ├── Makefile                    # Runs Vivado/Quartus in batch mode
+│   └── build/                      # (gitignored) Vivado projects, bitstreams, reports
+│
+└── asic/ (or syn/)                 # ASIC Synthesis & Place-and-Route (Synopsys DC, Genus)
+    ├── constraints/                # .sdc files
+    ├── scripts/                    # .tcl scripts for synthesis/STA
+    └── build/                      # (gitignored) Gate-level netlists, area/power/timing reports
+
