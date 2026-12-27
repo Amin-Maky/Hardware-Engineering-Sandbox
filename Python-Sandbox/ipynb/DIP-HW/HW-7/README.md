@@ -93,7 +93,7 @@ Built a complete **Huffman encoder/decoder** from scratch (using `heapq`) and co
 | | | | PNG | `1,641,888` | `6.2633` | **`1.2773`** | **`21.71%`** |
 
 ### Predictive Residual Concentration
-| Image | Residual Std | Residual MAD | `e == 0` | `|e| <= 5` | `|e| <= 10` |
+| Image | Residual Std | Residual MAD | $e = 0$ | $\lvert e \rvert \le 5$ | $\lvert e \rvert \le 10$ |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | `lena_gray.bmp` | `10.29` | `5.76` | `9.52%` | `70.47%` | `86.11%` |
 | `cameraman.tif` | `22.77` | `9.17` | `15.48%` | `72.03%` | `81.06%` |
